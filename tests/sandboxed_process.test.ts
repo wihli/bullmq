@@ -58,7 +58,8 @@ describe('Sandboxed process using child processes', () => {
     });
 
     it('should handle non-BullMQ messages during child initialization', async function () {
-      const mainFile = __dirname + '/fixtures/fixture_main_non_bullmq_messages.js';
+      const mainFile =
+        __dirname + '/fixtures/fixture_main_non_bullmq_messages.js';
       const processFile = __dirname + '/fixtures/fixture_processor_simple.js';
 
       const child = new Child(mainFile, processFile, {
@@ -149,6 +150,37 @@ describe('Sandboxed process using child processes', () => {
       worker.run();
 
       await delay(600);
+
+      await completing;
+
+      await worker.close();
+    });
+
+    it('should merge custom execArgv with default execArgv', async () => {
+      const processFile = __dirname + '/fixtures/fixture_processor_execargv.js';
+
+      const worker = new Worker(queueName, processFile, {
+        connection,
+        prefix,
+        drainDelay: 1,
+        useWorkerThreads: false,
+        workerForkOptions: {
+          execArgv: ['--max-old-space-size=256'],
+        },
+      });
+
+      const completing = new Promise<void>((resolve, reject) => {
+        worker.on('completed', async (job: Job, value: any) => {
+          try {
+            expect(value.execArgv).toContain('--max-old-space-size=256');
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        });
+      });
+
+      await queue.add('test', { foo: 'bar' });
 
       await completing;
 

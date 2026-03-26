@@ -76,25 +76,39 @@ export class Child extends EventEmitter {
   }
 
   async init(): Promise<void> {
-    const execArgv = await convertExecArgv(process.execArgv);
+    const baseExecArgv = await convertExecArgv(process.execArgv);
+
+    // Extract execArgv from user options to merge with base (not replace).
+    // User execArgv also goes through convertExecArgv to assign unique ports
+    // for --inspect flags, avoiding port conflicts across concurrent workers.
+    const { execArgv: userExecArgv, ...restForkOptions } =
+      this.opts.workerForkOptions ?? {};
+    const { execArgv: userThreadsExecArgv, ...restThreadsOptions } =
+      this.opts.workerThreadsOptions ?? {};
+
+    const convertedUserExecArgv = await convertExecArgv(userExecArgv ?? []);
+    const convertedUserThreadsExecArgv = await convertExecArgv(
+      userThreadsExecArgv ?? [],
+    );
+
+    const forkExecArgv = [...baseExecArgv, ...convertedUserExecArgv];
+    const threadsExecArgv = [...baseExecArgv, ...convertedUserThreadsExecArgv];
 
     let parent: ChildProcess | Worker;
 
     if (this.opts.useWorkerThreads) {
       this.worker = parent = new Worker(this.mainFile, {
-        execArgv,
+        execArgv: threadsExecArgv,
         stdin: true,
         stdout: true,
         stderr: true,
-        ...(this.opts.workerThreadsOptions
-          ? this.opts.workerThreadsOptions
-          : {}),
+        ...restThreadsOptions,
       });
     } else {
       this.childProcess = parent = fork(this.mainFile, [], {
-        execArgv,
+        execArgv: forkExecArgv,
         stdio: 'pipe',
-        ...(this.opts.workerForkOptions ? this.opts.workerForkOptions : {}),
+        ...restForkOptions,
       });
     }
 
